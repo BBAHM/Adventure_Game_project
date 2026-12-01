@@ -1,0 +1,395 @@
+import pygame
+import random
+import json
+import os
+import sys
+
+# --- GAME CONSTANTS ---
+GRID_SIZE = 10
+TILE_SIZE = 60
+SCREEN_SIZE = GRID_SIZE * TILE_SIZE
+SAVE_FILE = "adventure_save.json"
+
+# Colors
+WHITE = (255, 255, 255)
+BLACK = (0, 0, 0)
+GRASS_GREEN = (34, 139, 34)
+TOWN_GOLD = (218, 165, 32)
+PLAYER_BLUE = (30, 144, 255)
+MONSTER_RED = (220, 20, 60)
+GRID_LINE = (25, 100, 25)
+
+# --- GAME DATA ---
+SHOP_ITEMS = {
+    "1": {"name": "Health Potion", "type": "consumable", "heal": 50, "cost": 40},
+    "2": {"name": "Super Potion", "type": "consumable", "heal": 100, "cost": 80},
+    "3": {"name": "Iron Sword", "type": "weapon", "attack_bonus": 10, "cost": 120},
+    "4": {"name": "Steel Greatsword", "type": "weapon", "attack_bonus": 25, "cost": 250}
+}
+
+MONSTERS = [
+    {"name": "Goblin Raider", "hp": 60, "max_hp": 60, "attack": 12, "gold": 50, "trophy": "Goblin Ear"},
+    {"name": "Forest Troll", "hp": 110, "max_hp": 110, "attack": 18, "gold": 100, "trophy": "Troll Fang"},
+    {"name": "Shadow Wolf", "hp": 80, "max_hp": 80, "attack": 15, "gold": 75, "trophy": "Shadow Pelt"},
+    {"name": "Wyvern Hatchling", "hp": 140, "max_hp": 140, "attack": 22, "gold": 150, "trophy": "Wyvern Scale"}
+]
+
+
+def create_default_player():
+    """Initializes a new player state."""
+    return {
+        "hp": 125,
+        "max_hp": 125,
+        "base_attack": 20,
+        "equipped_weapon": "Rusty Dagger (+0 ATK)",
+        "weapon_bonus": 0,
+        "gold": 300,
+        "inventory": ["Health Potion"],  # Start with 1 potion
+        "trophies": [],
+        "player_pos": [0, 0],            # Starts at Town Square (0, 0)
+        "town_pos": [0, 0],
+        "monster_pos": [random.randint(2, GRID_SIZE - 1), random.randint(2, GRID_SIZE - 1)]
+    }
+
+
+def get_total_attack(player):
+    return player["base_attack"] + player["weapon_bonus"]
+
+
+# --- SAVE & LOAD FUNCTIONS ---
+def save_game(player):
+    with open(SAVE_FILE, "w") as f:
+        json.dump(player, f, indent=4)
+    print("\n[System] Game saved successfully! Goodbye, adventurer.")
+
+
+def load_game():
+    if not os.path.exists(SAVE_FILE):
+        print("\n[System] No save file found!")
+        return None
+    with open(SAVE_FILE, "r") as f:
+        player = json.load(f)
+    print("\n[System] Save file loaded successfully!")
+    return player
+
+
+# --- CORE GAMEPLAY FUNCTIONS ---
+def rest_at_inn(player):
+    print("\n--- TOWN INN ---")
+    if player["hp"] == player["max_hp"]:
+        print("You are already at full health (125/125 HP).")
+    else:
+        player["hp"] = player["max_hp"]
+        print(f"You rest peacefully in the Town Square. HP restored to {player['hp']}/{player['max_hp']}!")
+
+
+def visit_shop(player):
+    while True:
+        print("\n=== TOWN SQUARE SHOP ===")
+        print(f"Your Gold: {player['gold']} | Current Weapon: {player['equipped_weapon']} (Total ATK: {get_total_attack(player)})")
+        print("-" * 40)
+        for key, item in SHOP_ITEMS.items():
+            if item["type"] == "consumable":
+                desc = f"Restores {item['heal']} HP"
+            else:
+                desc = f"+{item['attack_bonus']} Attack"
+            print(f"{key}. {item['name']} ({desc}) - {item['cost']} Gold")
+        print("5. Exit Shop")
+
+        choice = input("\nWhat would you like to buy? (1-5): ").strip()
+        if choice == "5":
+            print("Leaving the shop...")
+            break
+        elif choice in SHOP_ITEMS:
+            item = SHOP_ITEMS[choice]
+            if player["gold"] >= item["cost"]:
+                player["gold"] -= item["cost"]
+                if item["type"] == "consumable":
+                    player["inventory"].append(item["name"])
+                    print(f"Purchased {item['name']}! Added to your inventory.")
+                elif item["type"] == "weapon":
+                    player["equipped_weapon"] = f"{item['name']} (+{item['attack_bonus']} ATK)"
+                    player["weapon_bonus"] = item["attack_bonus"]
+                    print(f"Purchased and equipped {item['name']}! Total Attack is now {get_total_attack(player)}.")
+            else:
+                print("Not enough gold coins!")
+        else:
+            print("Invalid selection.")
+
+
+def spawn_new_monster(player):
+    """Places a new monster on a tile not occupied by the player or town."""
+    while True:
+        pos = [random.randint(0, GRID_SIZE - 1), random.randint(0, GRID_SIZE - 1)]
+        if pos != player["player_pos"] and pos != player["town_pos"]:
+            player["monster_pos"] = pos
+            break
+
+
+def start_battle(player):
+    """Turn-based combat encounter when landing on the monster."""
+    monster = random.choice(MONSTERS).copy()
+    print("\n" + "!" * 45)
+    print(f"A wild {monster['name']} ambushes you!")
+    print("!" * 45)
+
+    while monster["hp"] > 0 and player["hp"] > 0:
+        print(f"\n[Player] HP: {player['hp']}/{player['max_hp']} | ATK: {get_total_attack(player)}")
+        print(f"[{monster['name']}] HP: {monster['hp']}/{monster['max_hp']} | ATK: {monster['attack']}")
+        print("\nChoose your action:")
+        print("1. Attack")
+        print("2. Use Potion to Heal")
+        print("3. Run Away")
+
+        action = input("Enter choice (1-3): ").strip()
+
+        if action == "1":
+            # Player attacks
+            damage = random.randint(get_total_attack(player) - 3, get_total_attack(player) + 4)
+            monster["hp"] = max(0, monster["hp"] - damage)
+            print(f"\nYou strike the {monster['name']} for {damage} damage!")
+
+        elif action == "2":
+            # Check for potions in inventory
+            potions = [i for i in player["inventory"] if "Potion" in i]
+            if not potions:
+                print("\nYou reach into your bag, but you have no potions left!")
+                continue
+            
+            print("\nAvailable Potions:")
+            for idx, p in enumerate(potions, 1):
+                print(f"{idx}. {p}")
+            p_choice = input("Select potion number (or 0 to cancel): ").strip()
+            
+            if p_choice.isdigit() and 1 <= int(p_choice) <= len(potions):
+                chosen_potion = potions[int(p_choice) - 1]
+                player["inventory"].remove(chosen_potion)
+                heal_amt = 100 if "Super" in chosen_potion else 50
+                old_hp = player["hp"]
+                player["hp"] = min(player["max_hp"], player["hp"] + heal_amt)
+                print(f"\nYou drank a {chosen_potion} and recovered {player['hp'] - old_hp} HP!")
+            else:
+                continue
+
+        elif action == "3":
+            # 60% chance to escape
+            if random.random() < 0.60:
+                print("\nYou successfully escaped back toward safety!")
+                spawn_new_monster(player)
+                return
+            else:
+                print("\nYou tried to run, but the monster blocked your path!")
+        else:
+            print("\nInvalid command! You hesitated.")
+
+        # Check if monster is defeated
+        if monster["hp"] <= 0:
+            print(f"\n*** VICTORY! You defeated the {monster['name']}! ***")
+            player["gold"] += monster["gold"]
+            player["trophies"].append(monster["trophy"])
+            print(f"Rewards: +{monster['gold']} Gold Coins | Trophy Obtained: [{monster['trophy']}]")
+            spawn_new_monster(player)
+            return
+
+        # Monster's turn to attack
+        m_damage = random.randint(max(1, monster["attack"] - 3), monster["attack"] + 2)
+        player["hp"] = max(0, player["hp"] - m_damage)
+        print(f"The {monster['name']} attacks you for {m_damage} damage!")
+
+        # Check if player is defeated
+        if player["hp"] <= 0:
+            print("\n*** YOU HAVE FALLEN IN BATTLE! ***")
+            print("Town guards rescue you and carry you back to the Town Square.")
+            lost_gold = min(player["gold"], 50)
+            player["gold"] -= lost_gold
+            player["hp"] = player["max_hp"] // 2
+            player["player_pos"] = list(player["town_pos"])
+            print(f"You lost {lost_gold} gold and woke up with {player['hp']} HP.")
+            return
+
+
+# --- PYGAME MAP FUNCTIONS ---
+def open_pygame_map(player, interactive=True):
+    """
+    Opens the Pygame window.
+    - interactive=True (Explore the Map): Player can move with arrow keys, interact with Town Square, and trigger battles.
+    - interactive=False (View the Map): Read-only view of the map; press ESC or Q to return to menu.
+    """
+    pygame.init()
+    screen = pygame.display.set_mode((SCREEN_SIZE, SCREEN_SIZE + 50))
+    mode_title = "Explore Map (Arrows: Move | ESC: Menu)" if interactive else "View Map (Read-Only | ESC: Return)"
+    pygame.display.set_caption(mode_title)
+    font = pygame.font.SysFont("arial", 18, bold=True)
+    small_font = pygame.font.SysFont("arial", 14, bold=True)
+    clock = pygame.time.Clock()
+
+    running = True
+    step_counter = 0
+
+    while running:
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                running = False
+            elif event.type == pygame.KEYDOWN:
+                if event.key in (pygame.K_ESCAPE, pygame.K_q):
+                    running = False
+
+                elif interactive:
+                    moved = False
+                    px, py = player["player_pos"]
+
+                    if event.key == pygame.K_UP and py > 0:
+                        py -= 1
+                        moved = True
+                    elif event.key == pygame.K_DOWN and py < GRID_SIZE - 1:
+                        py += 1
+                        moved = True
+                    elif event.key == pygame.K_LEFT and px > 0:
+                        px -= 1
+                        moved = True
+                    elif event.key == pygame.K_RIGHT and px < GRID_SIZE - 1:
+                        px += 1
+                        moved = True
+
+                    if moved:
+                        player["player_pos"] = [px, py]
+                        step_counter += 1
+
+                        # 1. Check if player landed on the Monster
+                        if player["player_pos"] == player["monster_pos"]:
+                            pygame.quit()
+                            start_battle(player)
+                            return
+
+                        # 2. Wandering Monster moves randomly every player step
+                        mx, my = player["monster_pos"]
+                        dx, dy = random.choice([(0, 1), (0, -1), (1, 0), (-1, 0), (0, 0)])
+                        new_mx = max(0, min(GRID_SIZE - 1, mx + dx))
+                        new_my = max(0, min(GRID_SIZE - 1, my + dy))
+                        # Prevent monster from stepping directly onto the Town Square safe zone
+                        if [new_mx, new_my] != player["town_pos"]:
+                            player["monster_pos"] = [new_mx, new_my]
+
+                        # Check again if monster walked into the player
+                        if player["player_pos"] == player["monster_pos"]:
+                            pygame.quit()
+                            start_battle(player)
+                            return
+
+                        # 3. Check if player stepped into Town Square
+                        if player["player_pos"] == player["town_pos"]:
+                            pygame.quit()
+                            print("\nYou arrived at the Town Square!")
+                            town_choice = input("Would you like to (1) Visit Shop, (2) Rest, or (3) Keep Exploring? ").strip()
+                            if town_choice == "1":
+                                visit_shop(player)
+                            elif town_choice == "2":
+                                rest_at_inn(player)
+                            return
+
+        # --- RENDER MAP ---
+        screen.fill(GRASS_GREEN)
+
+        # Draw Grid
+        for x in range(0, SCREEN_SIZE, TILE_SIZE):
+            for y in range(0, SCREEN_SIZE, TILE_SIZE):
+                rect = pygame.Rect(x, y, TILE_SIZE, TILE_SIZE)
+                pygame.draw.rect(screen, GRID_LINE, rect, 1)
+
+        # Draw Town Square
+        tx, ty = player["town_pos"]
+        town_rect = pygame.Rect(tx * TILE_SIZE + 4, ty * TILE_SIZE + 4, TILE_SIZE - 8, TILE_SIZE - 8)
+        pygame.draw.rect(screen, TOWN_GOLD, town_rect, border_radius=8)
+        town_label = small_font.render("TOWN", True, BLACK)
+        screen.blit(town_label, (tx * TILE_SIZE + 10, ty * TILE_SIZE + 22))
+
+        # Draw Wandering Monster
+        mx, my = player["monster_pos"]
+        monster_center = (mx * TILE_SIZE + TILE_SIZE // 2, my * TILE_SIZE + TILE_SIZE // 2)
+        pygame.draw.circle(screen, MONSTER_RED, monster_center, TILE_SIZE // 3)
+        m_label = small_font.render("M", True, WHITE)
+        screen.blit(m_label, (monster_center[0] - 6, monster_center[1] - 8))
+
+        # Draw Player
+        px, py = player["player_pos"]
+        player_center = (px * TILE_SIZE + TILE_SIZE // 2, py * TILE_SIZE + TILE_SIZE // 2)
+        pygame.draw.circle(screen, PLAYER_BLUE, player_center, TILE_SIZE // 3 - 2)
+        p_label = small_font.render("YOU", True, WHITE)
+        screen.blit(p_label, (player_center[0] - 14, player_center[1] - 8))
+
+        # Bottom Status Bar
+        pygame.draw.rect(screen, BLACK, (0, SCREEN_SIZE, SCREEN_SIZE, 50))
+        status_text = f"HP: {player['hp']}/{player['max_hp']} | ATK: {get_total_attack(player)} | Gold: {player['gold']} | ESC: Menu"
+        text_surface = font.render(status_text, True, WHITE)
+        screen.blit(text_surface, (15, SCREEN_SIZE + 14))
+
+        pygame.display.flip()
+        clock.tick(30)
+
+    pygame.quit()
+
+
+# --- MAIN GAME MENU ---
+def main():
+    player = create_default_player()
+    print("Welcome to the Realm of Camelot!")
+
+    while True:
+        print("\n" + "=" * 45)
+        print(f"HERO STATUS | HP: {player['hp']}/{player['max_hp']} | ATK: {get_total_attack(player)} | Gold: {player['gold']}")
+        print(f"Inventory: {', '.join(player['inventory']) if player['inventory'] else 'Empty'}")
+        print(f"Trophies:  {', '.join(player['trophies']) if player['trophies'] else 'None yet'}")
+        print("=" * 45)
+        print("GAME MENU:")
+        print("1. Explore the Map")
+        print("2. Visit the Shop")
+        print("3. Rest to restore HP")
+        print("4. Save and Quit")
+        print("5. Load Save")
+        print("6. View the map")
+
+        choice = input("\nSelect an option (1-6): ").strip()
+
+        if choice == "1":
+            print("\nOpening Pygame Map... Use Arrow Keys to move. Press ESC to return to menu.")
+            open_pygame_map(player, interactive=True)
+
+        elif choice == "2":
+            if player["player_pos"] == player["town_pos"]:
+                visit_shop(player)
+            else:
+                print("\n[!] You must be at the Town Square (0, 0) on the map to visit the shop!")
+                move_now = input("Travel back to Town Square now? (y/n): ").strip().lower()
+                if move_now == "y":
+                    player["player_pos"] = list(player["town_pos"])
+                    visit_shop(player)
+
+        elif choice == "3":
+            if player["player_pos"] == player["town_pos"]:
+                rest_at_inn(player)
+            else:
+                print("\n[!] You can only rest safely at the Town Square (0, 0)!")
+                move_now = input("Travel back to Town Square now? (y/n): ").strip().lower()
+                if move_now == "y":
+                    player["player_pos"] = list(player["town_pos"])
+                    rest_at_inn(player)
+
+        elif choice == "4":
+            save_game(player)
+            sys.exit()
+
+        elif choice == "5":
+            loaded = load_game()
+            if loaded:
+                player = loaded
+
+        elif choice == "6":
+            print("\nViewing Map (Read-only)... Press ESC or close the window to return.")
+            open_pygame_map(player, interactive=False)
+
+        else:
+            print("\nInvalid choice. Please enter a number between 1 and 6.")
+
+
+if __name__ == "__main__":
+    main()
