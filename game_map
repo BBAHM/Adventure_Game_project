@@ -1,166 +1,188 @@
 import random
 import pygame
 
-# --- Constants ---
-GRID_SIZE = 10
-CELL_SIZE = 32
-WINDOW_SIZE = GRID_SIZE * CELL_SIZE  # 320 x 320 pixels
 
-# Colors (R, G, B)
-WHITE = (255, 255, 255)
-GRAY = (200, 200, 200)
-BLUE = (50, 100, 255)  # Player
-GREEN = (40, 180, 60)  # Town
-RED = (220, 50, 50)  # Monster
-
-
-def move_player(game_state, direction):
-  """
-    direction is one of: 'up', 'down', 'left', 'right'
-    Updates map_state in place.
-    Returns a string describing what happened.
-    """
-  x, y = game_state['player_pos']
-
-  if direction == 'up':
-    y = max(0, y - 1)
-  elif direction == 'down':
-    y = min(GRID_SIZE - 1, y + 1)
-  elif direction == 'left':
-    x = max(0, x - 1)
-  elif direction == 'right':
-    x = min(GRID_SIZE - 1, x + 1)
-
-  game_state['player_pos'] = (x, y)
-
-  if (x, y) == game_state['town_pos']:
-    return 'returned_to_town'
-  elif (x, y) == game_state['monster_pos']:
-    return 'monster_encounter'
-  else:
-    return 'moved'
+def spawn_new_monster(game_state, grid_size=10):
+    """Places a fresh monster on a grid tile distinct from the player and town."""
+    candidates = [
+        (x, y)
+        for x in range(grid_size)
+        for y in range(grid_size)
+        if (x, y) != game_state['player_pos'] and (x, y) != game_state['town_pos']
+    ]
+    game_state['monster_pos'] = random.choice(candidates)
+    game_state['monster_name'] = random.choice(['Goblin', 'Slime', 'Wolf', 'Bandit'])
+    game_state['monster_hp'] = 30
+    game_state['monster_atk'] = 8
 
 
-def spawn_new_monster(game_state):
-  """Spawns a monster at a random location not occupied by the player or town."""
-  while True:
-    new_pos = (
-        random.randint(0, GRID_SIZE - 1),
-        random.randint(0, GRID_SIZE - 1),
-    )
-    if (
-        new_pos != game_state['player_pos']
-        and new_pos != game_state['town_pos']
-    ):
-      game_state['monster_pos'] = new_pos
-      break
+def move_player(game_state, dx, dy, grid_size=10):
+    """Moves the player within grid bounds and checks for town or monster encounters."""
+    x, y = game_state['player_pos']
+    new_x = max(0, min(grid_size - 1, x + dx))
+    new_y = max(0, min(grid_size - 1, y + dy))
+    game_state['player_pos'] = (new_x, new_y)
+
+    if game_state['player_pos'] == game_state['monster_pos']:
+        return 'monster'
+    if game_state['player_pos'] == game_state['town_pos']:
+        return 'returned_to_town'
+    return 'exploring'
 
 
-def run_map_interface(game_state):
-  """
-    Opens the 10x10 pygame window and handles movement until the player
-    returns to town or encounters a monster.
-    Returns: 'town' or 'monster'
-    """
-  pygame.init()
-  screen = pygame.display.set_mode((WINDOW_SIZE, WINDOW_SIZE))
-  pygame.display.set_caption('Adventure Map')
-  clock = pygame.time.Clock()
+def run_map_interface(game_state, grid_size=10, tile_size=32):
+    """Opens the Pygame map window and returns 'monster', 'returned_to_town', or 'quit'."""
+    pygame.init()
+    screen = pygame.display.set_mode((grid_size * tile_size, grid_size * tile_size))
+    pygame.display.set_caption("Adventure Map")
+    clock = pygame.time.Clock()
 
-  running = True
-  outcome = 'town'
+    status = 'quit'
+    running = True
 
-  while running:
-    # 1. Handle Input Events
-    for event in pygame.event.get():
-      if event.type == pygame.QUIT:
-        running = False
-        outcome = 'town'
+    while running:
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                status = 'quit'
+                running = False
+            elif event.type == pygame.KEYDOWN:
+                dx, dy = 0, 0
+                if event.key in (pygame.K_LEFT, pygame.K_a):
+                    dx = -1
+                elif event.key in (pygame.K_RIGHT, pygame.K_d):
+                    dx = 1
+                elif event.key in (pygame.K_UP, pygame.K_w):
+                    dy = -1
+                elif event.key in (pygame.K_DOWN, pygame.K_s):
+                    dy = 1
 
-      elif event.type == pygame.KEYDOWN:
-        direction = None
-        if event.key == pygame.K_UP:
-          direction = 'up'
-        elif event.key == pygame.K_DOWN:
-          direction = 'down'
-        elif event.key == pygame.K_LEFT:
-          direction = 'left'
-        elif event.key == pygame.K_RIGHT:
-          direction = 'right'
+                if dx != 0 or dy != 0:
+                    outcome = move_player(game_state, dx, dy, grid_size=grid_size)
+                    if outcome in ('monster', 'returned_to_town'):
+                        status = outcome
+                        running = False
 
-        if direction:
-          status = move_player(game_state, direction)
+        screen.fill((34, 40, 49))
 
-          if status == 'returned_to_town':
-            outcome = 'town'
-            running = False
-          elif status == 'monster_encounter':
-            outcome = 'monster'
-            running = False
+        # Draw grid lines
+        for x in range(0, grid_size * tile_size, tile_size):
+            pygame.draw.line(screen, (57, 62, 70), (x, 0), (x, grid_size * tile_size))
+        for y in range(0, grid_size * tile_size, tile_size):
+            pygame.draw.line(screen, (57, 62, 70), (0, y), (grid_size * tile_size, y))
 
-    # 2. Draw Map & Entities
-    screen.fill(WHITE)
-
-    # Draw 10x10 grid lines
-    for row in range(GRID_SIZE):
-      for col in range(GRID_SIZE):
-        rect = pygame.Rect(
-            col * CELL_SIZE, row * CELL_SIZE, CELL_SIZE, CELL_SIZE
+        # Draw town square (green)
+        tx, ty = game_state['town_pos']
+        pygame.draw.rect(
+            screen,
+            (78, 204, 163),
+            pygame.Rect(tx * tile_size + 4, ty * tile_size + 4, tile_size - 8, tile_size - 8),
         )
-        pygame.draw.rect(screen, GRAY, rect, 1)
 
-    # Draw Town (Green Circle)
-    tx, ty = game_state['town_pos']
-    town_center = (
-        tx * CELL_SIZE + CELL_SIZE // 2,
-        ty * CELL_SIZE + CELL_SIZE // 2,
-    )
-    pygame.draw.circle(screen, GREEN, town_center, CELL_SIZE // 2 - 4)
+        # Draw monster circle (red)
+        mx, my = game_state['monster_pos']
+        pygame.draw.circle(
+            screen,
+            (231, 76, 60),
+            (mx * tile_size + tile_size // 2, my * tile_size + tile_size // 2),
+            tile_size // 3,
+        )
 
-    # Draw Monster (Red Circle)
-    mx, my = game_state['monster_pos']
-    monster_center = (
-        mx * CELL_SIZE + CELL_SIZE // 2,
-        my * CELL_SIZE + CELL_SIZE // 2,
-    )
-    pygame.draw.circle(screen, RED, monster_center, CELL_SIZE // 2 - 4)
+        # Draw player square (blue)
+        px, py = game_state['player_pos']
+        pygame.draw.rect(
+            screen,
+            (0, 173, 181),
+            pygame.Rect(px * tile_size + 6, py * tile_size + 6, tile_size - 12, tile_size - 12),
+        )
 
-    # Draw Player (Blue Rectangle)
-    px, py = game_state['player_pos']
-    player_rect = pygame.Rect(
-        px * CELL_SIZE + 4, py * CELL_SIZE + 4, CELL_SIZE - 8, CELL_SIZE - 8
-    )
-    pygame.draw.rect(screen, BLUE, player_rect)
+        pygame.display.flip()
+        clock.tick(30)
 
-    pygame.display.flip()
-    clock.tick(30)
-
-  pygame.quit()
-  return outcome
+    pygame.quit()
+    return status
 
 
-# --- Example Main Game Loop Integration ---
-if __name__ == '__main__':
-  # Initialize game state dictionary
-  game_state = {'player_pos': (0, 0), 'town_pos': (0, 0), 'monster_pos': (5, 5)}
+def fight_monster(game_state):
+    """Runs a turn-based user-input battle in the terminal after a monster encounter."""
+    monster_name = game_state.get('monster_name', 'Wild Monster')
+    monster_hp = game_state.get('monster_hp', 30)
+    monster_atk = game_state.get('monster_atk', 8)
 
-  while True:
-    print('\n--- TOWN MENU ---')
-    print('1. Explore')
-    print('2. Quit')
-    choice = input('Choose an option: ')
+    print(f"\n=== BATTLE START: {monster_name} (HP: {monster_hp}) ===")
 
-    if choice == '1':
-      # If player is currently on the town tile, move them one step off or let them explore
-      result = run_map_interface(game_state)
+    while monster_hp > 0 and game_state['player_hp'] > 0:
+        print(
+            f"\nYour HP: {game_state['player_hp']}/{game_state['player_max_hp']} "
+            f"| Potions: {game_state['potions']} "
+            f"| {monster_name} HP: {monster_hp}"
+        )
+        print("1. Attack")
+        print("2. Use Potion (+20 HP)")
+        print("3. Run")
+        action = input("Choose your move: ").strip()
 
-      if result == 'town':
-        print('You safely returned to town!')
-      elif result == 'monster':
-        print('A wild monster appeared! Starting battle...')
-        # TODO: Call your existing fight_monster(game_state) function here
-        spawn_new_monster(game_state)
+        if action == '1':
+            dmg = random.randint(max(1, game_state['player_atk'] - 3), game_state['player_atk'] + 3)
+            monster_hp = max(0, monster_hp - dmg)
+            print(f"You strike {monster_name} for {dmg} damage!")
+            if monster_hp == 0:
+                print(f"You defeated {monster_name}!")
+                return 'won'
 
-    elif choice == '2':
-      print('Thanks for playing!')
-      break
+        elif action == '2':
+            if game_state['potions'] > 0:
+                game_state['potions'] -= 1
+                healed = min(20, game_state['player_max_hp'] - game_state['player_hp'])
+                game_state['player_hp'] += healed
+                print(f"You drink a potion and recover {healed} HP.")
+            else:
+                print("No potions left! You lose your turn fumbling in your bag.")
+
+        elif action == '3':
+            print("You retreat safely back to town!")
+            game_state['player_pos'] = game_state['town_pos']
+            return 'fled'
+
+        else:
+            print("Invalid input. Please enter 1, 2, or 3.")
+            continue
+
+        enemy_dmg = random.randint(max(1, monster_atk - 2), monster_atk + 2)
+        game_state['player_hp'] = max(0, game_state['player_hp'] - enemy_dmg)
+        print(f"{monster_name} hits you for {enemy_dmg} damage!")
+
+    if game_state['player_hp'] <= 0:
+        print("\nYou were defeated! Returning to town to recover...")
+        game_state['player_pos'] = game_state['town_pos']
+        game_state['player_hp'] = game_state['player_max_hp']
+        return 'lost'
+
+    return 'won'
+
+
+def visit_town(game_state):
+    """Simple town menu to rest and refill potions."""
+    while True:
+        print(
+            f"\n=== TOWN ===\n"
+            f"HP: {game_state['player_hp']}/{game_state['player_max_hp']} | Potions: {game_state['potions']}"
+        )
+        print("1. Rest at Inn (Full HP)")
+        print("2. Buy Potion (Free for testing, up to 5)")
+        print("3. Head Back Out to Map")
+        choice = input("Select an option: ").strip()
+
+        if choice == '1':
+            game_state['player_hp'] = game_state['player_max_hp']
+            print("You rested well and restored full HP.")
+        elif choice == '2':
+            if game_state['potions'] < 5:
+                game_state['potions'] += 1
+                print("You picked up a potion.")
+            else:
+                print("Your bag already holds the maximum of 5 potions.")
+        elif choice == '3':
+            # Step one tile away from town_pos if still standing on it so the map doesn't immediately exit
+            if game_state['player_pos'] == game_state['town_pos']:
+                tx, ty = game_state['town_pos']
+                game_state['player_pos'] = (min(9, tx + 1),
