@@ -18,12 +18,10 @@ print(
     "Welcome to the Store"
     "Please take a look at what the store has to offer with prices beside"
     ()
-    "/----------------------------------------------------------------------------------------------------------------\"
-    "| Health Vial", "Consumable", "Description: Adds 15hp to players health instantly.,                              |"
-    "| Restore Durability", "Equipment Consumable", "Description: Restores the durability of the chosen equipment.,   |"
-    "| Backpack", "Inventory Upgrade", "Description: Adds two spaces to the players inventory.,                       |"
-    "\----------------------------------------------------------------------------------------------------------------/"
-    ()
+    " Health Vial", "Consumable", "Description: Adds 15hp to players health instantly.          10 coins,                    "
+    " Restore Durability", "Equipment Consumable", "Description: Restores the durability of the chosen equipment. 20 coins,  "
+    " Backpack", "Inventory Upgrade", "Description: Adds two spaces to the players inventory.       40 coins,                "
+    
 )
 user_selection = input()
 
